@@ -7,6 +7,8 @@ Type=simple
 User=root
 WorkingDirectory=/opt/selah/selah/bot
 Environment="HOME=/root"
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/root/.local/bin:/root/.bun/bin"
+Environment="CLAUDE_BIN=/usr/local/bin/claude"
 EnvironmentFile=/opt/selah/selah/bot/.env
 ExecStart=/root/.bun/bin/bun run index.ts
 Restart=always

@@ -11,6 +11,28 @@ import { join } from "node:path";
 const PROJECT_ROOT = join(import.meta.dir, "..", "..");
 const SESSIONS_DIR = join(PROJECT_ROOT, "selah", "sessions");
 const PROMPT_FILE = join(import.meta.dir, "selah-system-prompt.txt");
+const HOME = process.env.HOME || "/root";
+const CLAUDE_PATH_PREFIX = [
+  "/usr/local/bin",
+  "/usr/bin",
+  `${HOME}/.local/bin`,
+  `${HOME}/.bun/bin`,
+  "/usr/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-linux-x64",
+].join(":");
+
+function resolveClaudeBin(): string {
+  const candidates = [
+    process.env.CLAUDE_BIN,
+    "/usr/local/bin/claude",
+    "/usr/bin/claude",
+    `${HOME}/.local/bin/claude`,
+    `${HOME}/.claude/local/claude`,
+  ];
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
+  }
+  return "claude";
+}
 
 export interface SessionResult {
   filepath: string;
@@ -36,8 +58,12 @@ function slugify(text: string): string {
 
 function runClaude(args: string[], cwd: string): Promise<{ stdout: string; stderr: string; code: number | null }> {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, HOME: process.env.HOME || "/root" };
-    const proc = spawn("claude", args, {
+    const env = {
+      ...process.env,
+      HOME,
+      PATH: `${CLAUDE_PATH_PREFIX}:${process.env.PATH || "/usr/bin:/bin"}`,
+    };
+    const proc = spawn(resolveClaudeBin(), args, {
       cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -128,6 +154,8 @@ export async function runSession(userMessage: string): Promise<SessionResult> {
     [
       "-p",
       prompt,
+      "--model",
+      "claude-opus-4-6",
       "--allowedTools",
       "Read,Edit,Write",
       "--append-system-prompt-file",

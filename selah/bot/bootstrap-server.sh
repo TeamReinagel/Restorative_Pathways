@@ -19,6 +19,24 @@ if ! command -v claude &>/dev/null; then
   npm install -g @anthropic-ai/claude-code
 fi
 
+# npm ships the Linux binary as claude.exe; systemd/bun need a real `claude` on PATH
+NATIVE_CLAUDE=/usr/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/claude-code-linux-x64/claude
+if [ -x "$NATIVE_CLAUDE" ]; then
+  ln -sfn "$NATIVE_CLAUDE" /usr/local/bin/claude
+fi
+
+# 512MB droplets OOM-kill Claude Code (~250MB RSS) with no swap.
+if ! swapon --show | grep -q '/swapfile'; then
+  if [ ! -f /swapfile ]; then
+    echo "Creating 2G swapfile..."
+    fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+    chmod 600 /swapfile
+    mkswap /swapfile
+  fi
+  swapon /swapfile
+fi
+grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
 # Create deploy directory
 mkdir -p /opt/selah/selah/bot
 mkdir -p /opt/selah/selah/sessions
