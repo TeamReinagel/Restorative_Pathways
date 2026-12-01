@@ -11,7 +11,7 @@
   "settings": {
     "socket_mode_enabled": true,
     "event_subscriptions": {
-      "bot_events": ["message.im"]
+      "bot_events": ["message.im", "app_mention"]
     },
     "interactivity": {
       "is_enabled": false
@@ -30,7 +30,7 @@
   },
   "oauth_config": {
     "scopes": {
-      "bot": ["chat:write", "files:write", "im:history", "im:read", "reactions:write"]
+      "bot": ["app_mentions:read", "chat:write", "files:write", "im:history", "im:read", "reactions:write"]
     }
   }
 }

@@ -10,7 +10,8 @@ export async function uploadFileToSlack(
   client: WebClient,
   channelId: string,
   filepath: string,
-  initialComment: string
+  initialComment: string,
+  threadTs?: string
 ): Promise<void> {
   const content = readFileSync(filepath, "utf8");
   const filename = filepath.split("/").pop() || "session.md";
@@ -20,5 +21,6 @@ export async function uploadFileToSlack(
     filename,
     channel_id: channelId,
     initial_comment: initialComment,
+    ...(threadTs ? { thread_ts: threadTs } : {}),
   });
 }

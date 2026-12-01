@@ -1,9 +1,9 @@
 /**
  * Selah — Restorative Pathways Slack Bot
- * DM receive only. Uses Socket Mode.
+ * Direct messages and @mentions in channels. Uses Socket Mode.
  *
  * Bot App Behavior:
- * 1. Receive DM
+ * 1. Receive a DM or an @mention
  * 2. React with 🙏 to acknowledge
  * 3. Run Claude session → conversational narrative + session file
  * 4. Send narrative as a Slack message, react with ✅, attach the session file
@@ -100,55 +100,88 @@ const app = new App({
 
 const activeSessions = new Set<Promise<void>>();
 
-app.event("message", async ({ message, say, client }) => {
-  const msg = message as { text?: string; subtype?: string; bot_id?: string; channel?: string; ts?: string };
-  if (msg.subtype || msg.bot_id) return;
-  const text = (msg.text || "").trim();
-  if (!text) return;
+function stripMentions(text: string): string {
+  return text.replace(/<@[A-Z0-9]+>/g, " ").replace(/[ \t]+/g, " ").trim();
+}
 
-  const channel = msg.channel!;
-  const ts = msg.ts!;
+async function react(
+  client: WebClient,
+  channel: string,
+  timestamp: string,
+  name: string
+): Promise<void> {
+  try {
+    await client.reactions.add({ channel, timestamp, name });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.warn(`[selah] reaction ${name} failed: ${msg}`);
+  }
+}
 
-  // 1. Acknowledge by reacting with praying hands
-  await client.reactions.add({ channel, timestamp: ts, name: "pray" });
-
+function startSession(
+  client: WebClient,
+  channel: string,
+  ts: string,
+  text: string,
+  threadTs?: string
+): void {
   const session = (async () => {
     try {
       const { filepath, narrative } = await runSession(text);
 
       const narrativeChunks = chunkSlackMessage(narrative);
       if (narrativeChunks.length === 0) {
-        await say({
+        await sendSlackTextSafe(
+          client,
           channel,
-          text: "_Session completed, but no conversational output was generated. Full notes are attached below._",
-        });
+          "_Session completed, but no conversational output was generated. Full notes are attached below._",
+          threadTs
+        );
       } else if (narrativeChunks.length === 1) {
-        await sendSlackTextSafe(client, channel, narrativeChunks[0]);
+        await sendSlackTextSafe(client, channel, narrativeChunks[0], threadTs);
       } else {
         const opener = await client.chat.postMessage({
           channel,
           text: `_Session reflection (part 1/${narrativeChunks.length})_\n\n${narrativeChunks[0]}`,
+          ...(threadTs ? { thread_ts: threadTs } : {}),
         });
-        const threadTs = opener.ts;
+        const followThread = threadTs ?? opener.ts;
         for (let i = 1; i < narrativeChunks.length; i++) {
           const numbered = `_Part ${i + 1}/${narrativeChunks.length}_\n\n${narrativeChunks[i]}`;
-          await sendSlackTextSafe(client, channel, numbered, threadTs);
+          await sendSlackTextSafe(client, channel, numbered, followThread);
         }
       }
 
-      await client.reactions.add({ channel, timestamp: ts, name: "white_check_mark" });
-      await uploadFileToSlack(client, channel, filepath, "Full session notes attached.");
+      await react(client, channel, ts, "white_check_mark");
+      await uploadFileToSlack(client, channel, filepath, "Full session notes attached.", threadTs);
     } catch (e) {
       const err = e instanceof Error ? e.message : String(e);
-      await say({
-        channel,
-        text: `_Session could not complete._\n\`\`\`${err}\`\`\``,
-      });
+      await sendSlackTextSafe(client, channel, `_Session could not complete._\n\`\`\`${err}\`\`\``, threadTs);
     }
   })();
 
   activeSessions.add(session);
   void session.finally(() => activeSessions.delete(session));
+}
+
+app.event("message", async ({ message, client }) => {
+  const msg = message as { text?: string; subtype?: string; bot_id?: string; channel?: string; ts?: string; channel_type?: string };
+  if (msg.subtype || msg.bot_id) return;
+  if (msg.channel_type && msg.channel_type !== "im") return;
+  const text = (msg.text || "").trim();
+  if (!text || !msg.channel || !msg.ts) return;
+
+  await react(client, msg.channel, msg.ts, "pray");
+  startSession(client, msg.channel, msg.ts, text);
+});
+
+app.event("app_mention", async ({ event, client }) => {
+  const text = stripMentions(event.text || "");
+  if (!text || !event.channel || !event.ts) return;
+
+  console.log(`[selah] mention in ${event.channel}`);
+  await react(client, event.channel, event.ts, "pray");
+  startSession(client, event.channel, event.ts, text, event.ts);
 });
 
 async function shutdown() {
@@ -162,6 +195,6 @@ async function shutdown() {
 process.on("SIGTERM", () => { void shutdown(); });
 
 void app.start().then(() => {
-  console.log("[selah] Bot running (Socket Mode, DM receive only)");
+  console.log("[selah] Bot running (Socket Mode, DMs and @mentions)");
   console.log("[selah] Claude sessions → selah/sessions/YYYY-MM-DD-topic.md");
 });
